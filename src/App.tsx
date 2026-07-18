@@ -36,6 +36,7 @@ import {
   UploadedImage
 } from './types';
 import { generatePCB, generateInitialLogs } from './utils';
+import { getAllFromStore, saveAllToStore } from './lib/db';
 
 export default function App() {
   // Landing Page toggle
@@ -76,12 +77,8 @@ export default function App() {
   const [scanSoundSpeed, setScanSoundSpeed] = useState<number>(12); // steps between beep ticks (4, 8, 12, 16)
   const [enableScanSweep, setEnableScanSweep] = useState<boolean>(true); // high-tech laser scan sweep sound effect
 
-  // Persistence States (Local Storage)
-  const [logs, setLogs] = useState<InspectionLog[]>(() => {
-    const saved = localStorage.getItem('pcb_inspection_logs');
-    return saved ? JSON.parse(saved) : generateInitialLogs();
-  });
-
+  // Persistence States (IndexedDB Async Hydration)
+  const [logs, setLogs] = useState<InspectionLog[]>(() => generateInitialLogs());
   const [systemLogs, setSystemLogs] = useState<SystemLog[]>([
     {
       id: 'init-1',
@@ -97,10 +94,76 @@ export default function App() {
     }
   ]);
 
-  // Save logs to localStorage on change
+  const [dbLoaded, setDbLoaded] = useState(false);
+
+  // Hydrate data from IndexedDB on initial mount
   useEffect(() => {
-    localStorage.setItem('pcb_inspection_logs', JSON.stringify(logs));
-  }, [logs]);
+    const hydrateDB = async () => {
+      try {
+        const storedLogs = await getAllFromStore<InspectionLog>('logs');
+        const storedSystemLogs = await getAllFromStore<SystemLog>('systemLogs');
+        const storedUploadedImages = await getAllFromStore<UploadedImage>('uploadedImages');
+
+        if (storedLogs && storedLogs.length > 0) {
+          setLogs(storedLogs);
+        } else {
+          // If empty, sync initial simulation logs to IndexedDB
+          const initial = generateInitialLogs();
+          setLogs(initial);
+          await saveAllToStore('logs', initial);
+        }
+
+        if (storedSystemLogs && storedSystemLogs.length > 0) {
+          setSystemLogs(storedSystemLogs);
+        } else {
+          const initialSystemLogs: SystemLog[] = [
+            {
+              id: 'init-1',
+              timestamp: new Date().toLocaleTimeString(),
+              level: 'INFO',
+              message: 'Sistema Automatizado de Inspección de PCB inicializado.',
+            },
+            {
+              id: 'init-2',
+              timestamp: new Date().toLocaleTimeString(),
+              level: 'INFO',
+              message: 'Modelo YOLO v8 y pipeline Grad-CAM en línea (Estado: Listo).',
+            }
+          ];
+          setSystemLogs(initialSystemLogs);
+          await saveAllToStore('systemLogs', initialSystemLogs);
+        }
+
+        if (storedUploadedImages && storedUploadedImages.length > 0) {
+          setUploadedImages(storedUploadedImages);
+          setSelectedUploadedImageId(storedUploadedImages[0].id);
+        }
+      } catch (err) {
+        console.error('Failed to load from IndexedDB, falling back to in-memory state:', err);
+      } finally {
+        setDbLoaded(true);
+      }
+    };
+    hydrateDB();
+  }, []);
+
+  // Save logs to IndexedDB when they change
+  useEffect(() => {
+    if (!dbLoaded) return;
+    saveAllToStore('logs', logs).catch((err) => console.error('Error saving logs to IndexedDB:', err));
+  }, [logs, dbLoaded]);
+
+  // Save systemLogs to IndexedDB when they change
+  useEffect(() => {
+    if (!dbLoaded) return;
+    saveAllToStore('systemLogs', systemLogs).catch((err) => console.error('Error saving systemLogs to IndexedDB:', err));
+  }, [systemLogs, dbLoaded]);
+
+  // Save uploadedImages to IndexedDB when they change
+  useEffect(() => {
+    if (!dbLoaded) return;
+    saveAllToStore('uploadedImages', uploadedImages).catch((err) => console.error('Error saving uploadedImages to IndexedDB:', err));
+  }, [uploadedImages, dbLoaded]);
 
   // Audio simulation helpers
   const playBeep = (freq: number, type: OscillatorType, duration: number) => {
