@@ -1,0 +1,6 @@
+{
+  "name": "Inspección de Placas PCB",
+  "description": "Sistema automatizado de control de calidad e inspección de placas PCB utilizando YOLO para la detección de defectos y Grad-CAM para explicabilidad visual de IA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
